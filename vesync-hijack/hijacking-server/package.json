@@ -1,21 +1,24 @@
 {
   "name": "vesync-ws",
   "version": "1.0.0",
-  "description": "",
+  "description": "Etekcity/Vesync smart plug firmware hijacking server",
   "main": "index.js",
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "commander": "^7.2.0",
-    "morgan": "^1.10.0",
-    "ws": "^7.4.6"
+    "commander": "^14.0.2",
+    "morgan": "^1.10.1",
+    "ws": "^8.19.0"
   },
   "devDependencies": {
-    "eslint": "^7.28.0"
+    "eslint": "^9.39.2"
   },
   "scripts": {
     "eslint": "eslint",
-    "start": "echo \"Try 'node ./index.js -p {wifipassword}'\"",
+    "start": "node ./index.js",
     "test": "eslint ."
+  },
+  "engines": {
+    "node": ">=18.0.0"
   }
 }

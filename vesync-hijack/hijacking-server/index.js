@@ -14,7 +14,7 @@ Licensed under the MIT License. Refer to LICENSE file in the project root. */
 /////////////////////////////////////////////////////////////////////////////
 
 const ChildProcess = require('child_process');
-const commander = require('commander');
+const { program } = require('commander');
 const crypto = require('crypto');
 const dgram = require('dgram'); 
 const fs = require('fs');
@@ -86,23 +86,77 @@ class VesyncHijack {
         this.multicastPort_ = 7001;
 
         this.ssidHidden_ = true;
+        this.firmwarePath_ = null; // Custom firmware directory path
     }
 
     /////////////////////////////////////////////////////////////////////////
     /// spin up servers
     async begin() {
         // parse command line
-        commander
+        program
             .version(this.version_)
-            .option('-i, --ip <value>')
-            .option('-s, --ssid <value>')
-            .option('-b, --bssid <value>')
-            .option('-p, --password <value>')
-            .option('-d, --device <value>')
+            .name('vesync-hijack')
+            .description('Etekcity/Vesync smart plug firmware hijacking server')
+            .option('-p, --password <value>', 'WiFi password (required) - The password for the WiFi network devices should join')
+            .option('-s, --ssid <value>', 'WiFi SSID - Network name (auto-detected on macOS if not specified)')
+            .option('-b, --bssid <value>', 'WiFi BSSID - MAC address of the access point (auto-detected on macOS if not specified)')
+            .option('-i, --ip <value>', 'Local IP address - Your machine\'s IP on the network (auto-detected if not specified)')
+            .option('-d, --device <value>', 'Device IP address - Connect directly to a specific device instead of broadcasting')
+            .option('-f, --firmware-path <value>', 'Firmware directory path - Directory containing user1.bin, user2.bin, and firmware.bin files (default: ./assets)')
+            .addHelpText('after', `
+Examples:
+  # Basic usage (auto-detects WiFi on macOS)
+  $ vesync-hijack -p mypassword
+
+  # Specify WiFi details manually
+  $ vesync-hijack -p mypassword -s MyWiFi -b 00:11:22:33:44:55
+
+  # Use custom firmware directory
+  $ vesync-hijack -p mypassword -f /path/to/firmware
+
+  # Connect directly to a known device
+  $ vesync-hijack -p mypassword -d 192.168.1.100
+
+Environment Variables:
+  All options can be set via environment variables:
+  VESYNC_PASSWORD, VESYNC_SSID, VESYNC_BSSID, VESYNC_IP, VESYNC_DEVICE, VESYNC_FIRMWARE_PATH
+            `)
             .parse(process.argv)
         ;
 
-        const options = commander.opts();
+        let options = program.opts();
+        
+        // Support environment variables as fallback
+        const envOptions = {
+            password: process.env.VESYNC_PASSWORD,
+            ssid: process.env.VESYNC_SSID,
+            bssid: process.env.VESYNC_BSSID,
+            ip: process.env.VESYNC_IP,
+            device: process.env.VESYNC_DEVICE,
+            firmwarePath: process.env.VESYNC_FIRMWARE_PATH
+        };
+        
+        // Merge env vars with command-line options (CLI takes precedence)
+        Object.keys(envOptions).forEach(key => {
+            if (!options[key] && envOptions[key]) {
+                options[key] = envOptions[key];
+            }
+        });
+        
+        // Set custom firmware path if provided
+        if (options.firmwarePath) {
+            this.firmwarePath_ = path.resolve(options.firmwarePath);
+            // Validate that the path exists and is a directory
+            try {
+                const stat = fs.statSync(this.firmwarePath_);
+                if (!stat.isDirectory()) {
+                    throw new Error(`Firmware path is not a directory: ${this.firmwarePath_}`);
+                }
+                console.log(`Using custom firmware path: ${this.firmwarePath_}`);
+            } catch (e) {
+                throw new Error(`Invalid firmware path: ${this.firmwarePath_} - ${e.message}`);
+            }
+        }
 
         if (options.device) options.bssid = ''; // not needed
 
@@ -127,7 +181,22 @@ class VesyncHijack {
             promises.push(this.beginUdp_());
 
             // kick off Smart Config (beginUdp_ must be called first)
-            console.log('Sending Smart Config...');
+            console.log('');
+            console.log('═══════════════════════════════════════════════════════════');
+            console.log('  Vesync Hijack Server - Ready for Device Hijacking');
+            console.log('═══════════════════════════════════════════════════════════');
+            console.log('');
+            console.log('📡 Sending Smart Config packets...');
+            console.log('👂 Listening for device announcements on UDP port', this.listenPort_);
+            console.log('🌐 Web server ready on port', this.httpPort_);
+            console.log('');
+            console.log('📋 Instructions:');
+            console.log('   1. Put your smart plug into pairing mode (hold button until LED is solid blue)');
+            console.log('   2. Wait for device to connect and upgrade automatically');
+            console.log('   3. The process will complete without restarting the server');
+            console.log('');
+            console.log('═══════════════════════════════════════════════════════════');
+            console.log('');
             promises.push(this.beginAirKiss_());
         }
 
@@ -250,10 +319,11 @@ class VesyncHijack {
             this.udpLastDevice_ = ipDevice;
             this.udpLastDeviceTime_ = elapsedSeconds();
 
+            console.log(`\n🔔 Device discovered: ${ipDevice}`);
             try {
                 await this.connectToDevice_(ipDevice);
             } catch (e) {
-                console.error('Failed to connect to device', e);
+                console.error(`❌ Failed to connect to device ${ipDevice}:`, e.message);
             }
         });
     }
@@ -370,7 +440,8 @@ class VesyncHijack {
                     () => resolve(c)
                 );
             });
-            console.log(`Connected to device ${ipDevice}`);
+            console.log(`✅ Connected to device ${ipDevice}`);
+            console.log(`   Configuring device to use our web server...`);
 
             let clientResponse = null;
             let clientData = Buffer.alloc(0);
@@ -437,16 +508,26 @@ class VesyncHijack {
     beginHttpServer_() {
         // rolling our own HTTP handler
         // was having difficulty with express' handling of vesync requests :(
-        const staticPath = path.join(__dirname, 'assets');
+        // Use custom firmware path if provided, otherwise use default assets directory
+        const staticPath = this.firmwarePath_ || path.join(__dirname, 'assets');
         const httpLogRequest = morgan(':remote-addr - :remote-user [:date[clf]] ":method :url HTTP/:http-version"', {immediate: true});
         const httpLogResponse = morgan('combined');
         this.httpServer_ = http.createServer((req, res) => {
             httpLogRequest(req, res, () => {});
             httpLogResponse(req, res, () => {});
 
+            // Normalize the request URL
+            // Handle both /upgrade/user1.bin and /user1.bin paths
+            let requestPath = req.url;
+            if (requestPath.startsWith('/upgrade/')) {
+                // Strip /upgrade prefix for file lookup
+                requestPath = requestPath.substring('/upgrade'.length);
+                console.log(`[HTTP] Serving upgrade request: ${req.url} -> ${requestPath}`);
+            }
+
             // determine path, checking that it doesn't escape
-            let filePath = path.resolve(path.join(staticPath, req.url));
-            if (!filePath.startsWith(staticPath)) {
+            let filePath = path.resolve(path.join(staticPath, requestPath));
+            if (!filePath.startsWith(path.resolve(staticPath))) {
                 res.writeHead(404);
                 res.end();
                 return;
@@ -474,6 +555,12 @@ class VesyncHijack {
 
             try {
                 if ('GET' === req.method || 'HEAD' === req.method) {
+                    // Log firmware file requests
+                    const fileName = path.basename(filePath);
+                    if (fileName.endsWith('.bin')) {
+                        console.log(`[HTTP] Serving firmware file: ${fileName} (${stat.size} bytes)`);
+                    }
+
                     res.writeHead(200, {
                         'Content-Length': stat.size,
                         'Content-Type': 'application/octet-stream',
@@ -506,7 +593,8 @@ class VesyncHijack {
         });
         this.websocketServer_.on('connection', (ws, req) => {
             const remoteAddress = req.connection.remoteAddress;
-            console.log(`Accepted WebSocket from ${remoteAddress}`);
+            console.log(`\n🔌 WebSocket connection established from ${remoteAddress}`);
+            console.log(`   Device is ready for firmware upgrade`);
             
             const aesKey = 'llwantaeskey1.01';
             const aesIv = 'llwantaesivv1.01';
@@ -576,13 +664,15 @@ class VesyncHijack {
                     }));
 
                     if (!ws.sentUpgrade_) {
-                        console.log('Initiating device upgrade');
+                        console.log(`\n🚀 Initiating firmware upgrade for device ${remoteAddress}`);
+                        console.log(`   Upgrade URL: http://${this.ipAddress_}:${this.httpPort_}`);
                         ws.sentUpgrade_ = true;
                         wsSendMessage(JSON.stringify({
                             uri: '/upgrade',
                             url: `http://${this.ipAddress_}:${this.httpPort_}`,
                             newVersion: '2.00',
                         }));
+                        console.log(`   Waiting for device to request firmware files...`);
                     }
                 } catch (e) {
                     console.error(e);

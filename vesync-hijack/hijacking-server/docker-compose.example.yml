@@ -1,0 +1,38 @@
+version: '3.8'
+
+# Example docker-compose configuration
+# Copy this file to docker-compose.yml and customize for your setup
+
+services:
+  vesync-hijack:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vesync-hijack-server
+    network_mode: host
+    # Use host network mode for proper UDP multicast and device discovery
+    # Note: On Windows/Mac, you may need to use bridge mode with port mappings
+    environment:
+      - NODE_ENV=production
+      # WiFi Configuration (set these or use command line)
+      - VESYNC_PASSWORD=your-wifi-password-here
+      # - VESYNC_SSID=YourWiFiName
+      # - VESYNC_BSSID=00:11:22:33:44:55
+      # - VESYNC_IP=192.168.1.10
+      # Firmware Configuration
+      # - VESYNC_FIRMWARE_PATH=/app/firmware
+      # Direct Device Connection (optional - use instead of broadcasting)
+      # - VESYNC_DEVICE=192.168.1.100
+    restart: unless-stopped
+    # Run with network host privileges for UDP multicast
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    # Mount custom firmware directory (uncomment and modify path)
+    volumes:
+      - ./firmware:/app/firmware:ro
+    # Command line arguments (override environment variables if needed)
+    # If using environment variables, you can leave command empty
+    command: []
+    # Or specify command explicitly:
+    # command: ["-p", "your-password", "-f", "/app/firmware"]

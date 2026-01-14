@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  vesync-hijack:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vesync-hijack-server
+    network_mode: host
+    # Use host network mode for proper UDP multicast and device discovery
+    # Note: On Windows/Mac, you may need to use bridge mode with port mappings
+    environment:
+      - NODE_ENV=production
+      # WiFi Configuration - Set your WiFi password here (REQUIRED)
+      - VESYNC_PASSWORD=${VESYNC_PASSWORD:-}
+      # Optional WiFi settings (auto-detected if not set)
+      # - VESYNC_SSID=${VESYNC_SSID:-}
+      # - VESYNC_BSSID=${VESYNC_BSSID:-}
+      # - VESYNC_IP=${VESYNC_IP:-}
+      # Firmware Configuration - Set if using custom firmware
+      # - VESYNC_FIRMWARE_PATH=/app/firmware
+      # Direct Device Connection - Use to connect to specific device instead of broadcasting
+      # - VESYNC_DEVICE=${VESYNC_DEVICE:-}
+    restart: unless-stopped
+    # Run with network host privileges for UDP multicast
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    # Mount custom firmware directory (optional)
+    # Uncomment and modify the path to point to your firmware files:
+    # volumes:
+    #   - ./firmware:/app/firmware:ro
+    # Command line arguments (optional - overrides environment variables)
+    # If VESYNC_PASSWORD is set, you can leave command empty
+    # Otherwise, specify: command: ["-p", "your-password"]
+    # For custom firmware: command: ["-p", "password", "-f", "/app/firmware"]

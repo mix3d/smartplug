@@ -9,7 +9,7 @@ https://github.com/pfalcon/esp8266-re-wiki-mirror/blob/master/SPI_Flash_Format.m
 Licensed under the MIT License. Refer to LICENSE file in the project root. */
 /////////////////////////////////////////////////////////////////////////////
 
-const commander = require('commander');
+const { program } = require('commander');
 const fs = require('fs');
 
 /////////////////////////////////////////////////////////////////////////////
@@ -50,16 +50,18 @@ const espCrc32 = (() => {
 
 /////////////////////////////////////////////////////////////////////////////
 // parse command line
-commander
+program
     .version(require('./package.json').version)
-    .arguments('<bin...>')
+    .argument('<bin...>', 'Binary files to process')
     .option('--extract', 'Extract partitions into separate files')
     .parse(process.argv)
 ;
-if (0 == commander.args.length) commander.help();
+const options = program.opts();
+const args = program.args;
+if (0 == args.length) program.help();
 
 
-for (let filename of commander.args) {
+for (let filename of args) {
     console.log(`=== ${filename} ===`);
 
     try {
@@ -96,7 +98,7 @@ for (let filename of commander.args) {
                     console.log(` Segment ${segment} 0x${ofs.toString(16)} Load 0x${dest.toString(16)} ${slen} bytes`);
 
                     const segmentData = buf.slice(ofs, ofs + slen);
-                    if (commander.extract) fs.writeFileSync(`${filename}-${segment}`, segmentData);
+                    if (options.extract) fs.writeFileSync(`${filename}-${segment}`, segmentData);
 
                     csumCalculated = segmentData.reduce((x, out) => out ^ x, csumCalculated);
 
@@ -139,7 +141,7 @@ for (let filename of commander.args) {
                 console.log(` entry: 0x${entry.toString(16)} length: 0x${length.toString(16)} config: 0x${config.toString(16)} unused: 0x${unused.toString(16)}`);
 
                 ofs += 16;
-                if (commander.extract) fs.writeFileSync(`${filename}-irom`, buf.slice(ofs, ofs + length));
+                if (options.extract) fs.writeFileSync(`${filename}-irom`, buf.slice(ofs, ofs + length));
 
                 ofs += length;
 
